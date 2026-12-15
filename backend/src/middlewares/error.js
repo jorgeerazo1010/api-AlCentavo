@@ -7,8 +7,11 @@ const errorHandler = (err, req, res, next) => {
   if (err.type === 'entity.parse.failed') {
     return res.status(400).json({ error: 'Malformed JSON' });
   }
+  // Postgres: unique violation / foreign key violation
+  if (err.code === '23505') return res.status(409).json({ error: 'Already exists' });
+  if (err.code === '23503') return res.status(400).json({ error: 'Invalid reference' });
 
-  console.error(err);
+  if (!err.status || err.status >= 500) console.error(err);
   res
     .status(err.status || 500)
     .json({ error: err.status ? err.message : 'Internal server error' });

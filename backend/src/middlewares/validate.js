@@ -1,6 +1,7 @@
-// Validates req.body against a Zod schema
-const validate = (schema) => (req, res, next) => {
-  const result = schema.safeParse(req.body);
+// Validates req.body (default) or req.query against a Zod schema.
+// Body: replaces req.body. Query: result goes to req.valid (req.query is read-only in Express 5).
+const validate = (schema, source = 'body') => (req, res, next) => {
+  const result = schema.safeParse(req[source]);
 
   if (!result.success) {
     return res.status(400).json({
@@ -12,7 +13,8 @@ const validate = (schema) => (req, res, next) => {
     });
   }
 
-  req.body = result.data;
+  if (source === 'body') req.body = result.data;
+  else req.valid = result.data;
   next();
 };
 

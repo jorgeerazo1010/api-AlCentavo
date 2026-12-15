@@ -22,26 +22,47 @@ const signToken = (userId) =>
     expiresIn: process.env.JWT_EXPIRES_IN || '7d',
   });
 
+// Starter data so a new user can record transactions right away
+const DEFAULT_CATEGORIES = [
+  ['Alimentación', 'expense'], ['Transporte', 'expense'], ['Vivienda', 'expense'],
+  ['Servicios', 'expense'], ['Salud', 'expense'], ['Entretenimiento', 'expense'],
+  ['Educación', 'expense'], ['Compras', 'expense'], ['Otros gastos', 'expense'],
+  ['Salario', 'income'], ['Freelance', 'income'], ['Regalos', 'income'], ['Otros ingresos', 'income'],
+];
+
 const register = async (req, res, next) => {
+  const client = await pool.connect();
   try {
     const { name, email, password } = req.body;
     const passwordHash = await bcrypt.hash(password, 12);
 
-    const { rows } = await pool.query(
+    await client.query('BEGIN');
+    const { rows } = await client.query(
       `INSERT INTO users (name, email, password_hash)
        VALUES ($1, $2, $3)
        RETURNING id, name, email, created_at`,
       [name, email, passwordHash]
     );
-
     const user = rows[0];
+
+    await client.query(
+      `INSERT INTO categories (user_id, name, type)
+       SELECT $1, n, t FROM unnest($2::text[], $3::text[]) AS c(n, t)`,
+      [user.id, DEFAULT_CATEGORIES.map((c) => c[0]), DEFAULT_CATEGORIES.map((c) => c[1])]
+    );
+    await client.query(`INSERT INTO accounts (user_id, name, type) VALUES ($1, 'Efectivo', 'cash')`, [user.id]);
+    await client.query('COMMIT');
+
     res.status(201).json({ user, token: signToken(user.id) });
   } catch (err) {
+    await client.query('ROLLBACK');
     // 23505 = unique violation (email already exists)
     if (err.code === '23505') {
       return res.status(409).json({ error: 'That email is already registered' });
     }
     next(err);
+  } finally {
+    client.release();
   }
 };
 
